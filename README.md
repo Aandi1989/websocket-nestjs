@@ -1,98 +1,81 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# из корня репо
+yarn
+yarn start:dev
+# сервер поднимется на http://localhost:3000
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+Проверка Socket.IO: открой в браузере
+http://localhost:3000/socket.io/?EIO=4&transport=polling — должен вернуться handshake-пакет, начинающийся с 0{...}.
 
-## Description
+2) Открыть тестовый клиент
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+Файл client.html открывается двойным кликом (как file://...) — он подключается к серверу по адресу http://localhost:3000 и подтягивает клиентскую библиотеку Socket.IO с сервера.
 
-## Project setup
+3) Подключение (Connect)
 
-```bash
-$ yarn install
-```
+Поле Username — это твой userId (мы эмулируем JWT и передаём его в рукопожатии).
+Нажми Connect → статус станет Connected (зелёная точка), в логе появится server:hello.
+Хоть это и «mock-JWT», логика такая же, как с настоящим: на сервере берём userId из токена и садим сокет в личную комнату user:<userId>.
 
-## Compile and run the project
+4) Общая комната (Rooms)
 
-```bash
-# development
-$ yarn run start
+Введи имя комнаты (например, room1) в поле Room.
+Нажми Join room — в логе появятся server:joined и server:roomUsers.
+Открой второй экземпляр client.html в другой вкладке/окне, тоже Connect, введи ту же комнату, Join room.
+Теперь:
+При входе/выходе видны события server:userJoined / server:userLeft.
+Сообщения через поле Message и кнопку Send to room видны всем в комнате.
+Индикатор «печатает…» работает между участниками комнаты.
 
-# watch mode
-$ yarn run start:dev
+5) Пинг/понг (проверка связи)
 
-# production mode
-$ yarn run start:prod
-```
+Кнопка Send "client:ping" отправляет событие client:ping.
+Сервер отвечает событием server:pong (видно в логе).
 
-## Run tests
+6) Личные сообщения (Direct Message, DM)
 
-```bash
-# unit tests
-$ yarn run test
+В блоке DM:
+DM to (userId) — укажи целевого пользователя (например, bob).
+DM text — текст сообщения.
+Нажми Send DM (или Enter в поле текста).
+Получатель увидит в логе: <= [server:dm] from=<sender> text="...".
+Отправитель увидит echo: <= [server:dm:sent] to=<target> text="...".
+Важно: DM отправляются во все сессии получателя (все его вкладки/устройства), потому что используется личная комната user:<userId>.
 
-# e2e tests
-$ yarn run test:e2e
+7) Что где в коде (быстрая карта)
 
-# test coverage
-$ yarn run test:cov
-```
+src/realtime/realtime.gateway.ts
+handleConnection — читает токен из socket.handshake.auth.token, извлекает userId, присоединяет сокет к user:<userId>.
+@SubscribeMessage('client:ping') → отвечает server:pong.
+@SubscribeMessage('client:join') / client:leave → работа с комнатами, счётчик участников, уведомления.
+@SubscribeMessage('client:message') → широковещательное сообщение внутри комнаты.
+@SubscribeMessage('client:typing') → индикатор набора (отправляется «всем, кроме отправителя»).
+@SubscribeMessage('client:dm') → личные сообщения: this.io.to('user:<toUserId>').emit('server:dm', ...).
+client.html
+Кнопки Connect/Disconnect/Ping.
+Поля Room/Message/DM и соответствующие кнопки.
+Логи всех входящих/исходящих событий.
+Токен эмулируется функцией, куда подставляется Username как sub (payload mock-JWT).
 
-## Deployment
+8) Типичные проверки/проблемы
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+Не подключается клиент: проверь, что сервер на http://localhost:3000. Если порт другой — поправь SERVER_URL и <script src="http://localhost:<port>/socket.io/socket.io.js"> в client.html.
+Join room не работает: должно быть Connected, иначе кнопки для комнат неактивны. Проверь, что обработчики кнопок не вложены друг в друга (мы это уже исправили).
+DM не приходит: убедись, что Username у получателя совпадает с DM to. Например, отправляешь to=bob, а получатель подключился как bob.
+Две вкладки одного пользователя: обе получают DM (так и задумано).
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+9) Как быстро показать демо «вдвойне»
 
-```bash
-$ yarn install -g @nestjs/mau
-$ mau deploy
-```
+Открой две вкладки client.html.
+Вкладка 1: Username=alice, Connect, Room=room1, Join room.
+Вкладка 2: Username=bob, Connect, Room=room1, Join room.
+Любая отправка Message видна сразу в обеих вкладках.
+DM: в вкладке alice → DM to=bob, DM text=Hi! → Send DM → у bob появится входящее DM, у alice — echo.
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+10) Что улучшить, если захочешь
 
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+Реальная проверка JWT (вместо mock): socket.handshake.auth.token → verify() → получить sub.
+Redis adapter для масштабирования нескольких инстансов.
+Рейтлимит на события client:message / client:dm.
+Валидация DTO (class-validator) и централизованная обработка ошибок.
+Небольшой UI-рефактор (модули, стили, история сообщений в памяти/БД).
