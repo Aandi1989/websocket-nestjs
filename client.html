@@ -1,0 +1,172 @@
+<!-- Открывается локально двойным кликом в браузере и подключается к серверу по адресу http://localhost:3000 -->
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <title>Socket.IO Demo — websocket-nestjs</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 24px auto; padding: 0 12px; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+    #log { border: 1px solid #ccc; padding: 8px; min-height: 160px; white-space: pre-wrap; background: #fafafa; }
+    button { cursor: pointer; }
+    .status-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+    .online { background: #21ba45; }  /* зелёная точка — online */
+    .offline { background: #db2828; } /* красная точка — offline */
+    code { background: #f2f2f2; padding: 0 4px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <h1>Socket.IO клиент → NestJS</h1>
+
+  <!--
+    Статус подключения.
+    Мы будем переключать CSS-класс .online/.offline и текст в <span id="statusText">.
+  -->
+  <div class="row">
+    <span id="statusDot" class="status-dot offline"></span>
+    <strong id="statusText">Disconnected</strong>
+  </div>
+
+  <!-- Кнопки управления -->
+  <div class="row">
+    <button id="btnConnect">Connect</button>
+    <button id="btnDisconnect" disabled>Disconnect</button>
+    <button id="btnPing" disabled>Send "client:ping"</button>
+  </div>
+
+  <!-- Поле для payload (чтобы увидеть, что сервер его получает) -->
+  <div class="row">
+    <label for="payload">Payload:&nbsp;</label>
+    <input id="payload" type="text" placeholder='любой текст, например: "test"' />
+  </div>
+
+  <!-- Лог событий -->
+  <h3>Лог:</h3>
+  <div id="log"></div>
+
+  <!--
+    ВАЖНО: подключаем клиент Socket.IO прямо с нашего сервера Nest:
+    http://localhost:3000/socket.io/socket.io.js
+    Это гарантирует совместимость версий (сервер и клиент отдают один и тот же билд).
+    Если порт у сервера другой — заменить 3000 на свой.
+  -->
+  <script src="http://localhost:3000/socket.io/socket.io.js"></script>
+
+  <script>
+    // ====== Настройки ======
+    // URL нашего NestJS-сервера. Если он на другом порту/хосте — поправить здесь.
+    const SERVER_URL = 'http://localhost:3000';
+
+    // ====== DOM-элементы ======
+    const statusDot = document.getElementById('statusDot');
+    const statusText = document.getElementById('statusText');
+    const btnConnect = document.getElementById('btnConnect');
+    const btnDisconnect = document.getElementById('btnDisconnect');
+    const btnPing = document.getElementById('btnPing');
+    const inputPayload = document.getElementById('payload');
+    const logBox = document.getElementById('log');
+
+    // Удобный helper: писать строку в лог и скроллить вниз
+    function log(line) {
+      const ts = new Date().toISOString();
+      logBox.textContent += `[${ts}] ${line}\n`;
+      logBox.scrollTop = logBox.scrollHeight;
+      console.log(line);
+    }
+
+    // Обновление визуального статуса
+    function setConnectedUI(isConnected) {
+      statusDot.className = 'status-dot ' + (isConnected ? 'online' : 'offline');
+      statusText.textContent = isConnected ? 'Connected' : 'Disconnected';
+      btnConnect.disabled = isConnected;       // когда подключены — кнопку Connect блокируем
+      btnDisconnect.disabled = !isConnected;   // когда отключены — кнопку Disconnect блокируем
+      btnPing.disabled = !isConnected;         // нельзя пинговать, если нет соединения
+    }
+
+    // ====== Создаём socket-клиент ======
+    // ВАЖНО: мы НЕ подключаемся сразу (autoConnect: false),
+    // чтобы показать ручное подключение по кнопке.
+    let socket = io(SERVER_URL, {
+      autoConnect: false,  // старт без подключения; подключим вручную через socket.connect()
+      // с кредами/токенами можно передавать auth: { token: '...' }
+      // transports: ['websocket'] // можно форсировать ws; по умолчанию Socket.IO сам подберёт
+    });
+
+    // ====== Обработчики событий Socket.IO клиента ======
+
+    // 1) Успешное подключение
+    socket.on('connect', () => {
+      setConnectedUI(true);
+      log(`Socket connected. id=${socket.id}`);
+    });
+
+    // 2) Отключение (по нашей инициативе или из-за сети/сервера)
+    socket.on('disconnect', (reason) => {
+      setConnectedUI(false);
+      log(`Socket disconnected. reason="${reason}"`);
+      // Возможные reason: "io client disconnect" (мы сами), "transport close", "ping timeout", и т.д.
+    });
+
+    // 3) Ошибка подключения (например, сервер недоступен)
+    socket.on('connect_error', (err) => {
+      log(`connect_error: ${err?.message || err}`);
+    });
+
+    // 4) Пользовательское событие от сервера: "server:hello"
+    //    Это мы отправляем из Nest в handleConnection(client)
+    socket.on('server:hello', (data) => {
+      log(`<= [server:hello] ${JSON.stringify(data)}`);
+    });
+
+    // 5) Ответ сервера на наш пинг: "server:pong"
+    socket.on('server:pong', (data) => {
+      log(`<= [server:pong] ${JSON.stringify(data)}`);
+    });
+
+    // ====== Кнопки ======
+
+    // Ручное подключение
+    btnConnect.addEventListener('click', () => {
+      // Если нужно прокинуть авторизацию, можно задать:
+      // socket.auth = { token: 'JWT_ИЛИ_ДРУГОЙ_ТОКЕН' };
+      log('Connecting...');
+      socket.connect(); // инициируем WebSocket/долгий опрос — Socket.IO сам выберет транспорт
+    });
+
+    // Ручное отключение
+    btnDisconnect.addEventListener('click', () => {
+      log('Disconnecting...');
+      socket.disconnect(); // аккуратно закроет соединение
+    });
+
+    // Отправка "client:ping" на сервер
+    btnPing.addEventListener('click', () => {
+      const payload = {
+        // то, что введёт пользователь
+        text: inputPayload.value || null,
+        // добавим штамп времени клиентской отправки
+        clientTs: Date.now(),
+      };
+
+      // ВАЖНО: socket.emit(eventName, payload)
+      // — это "клиент → сервер".
+      // На сервере это поймает @SubscribeMessage('client:ping') in RealtimeGateway.
+      log(`=> [client:ping] ${JSON.stringify(payload)}`);
+      socket.emit('client:ping', payload);
+
+      // (необязательно) можно также использовать ACK (подтверждение) от сервера:
+      // socket.emit('client:ping', payload, (ackData) => {
+      //   log(`<= [ack for client:ping] ${JSON.stringify(ackData)}`);
+      // });
+      //
+      // Для этого на сервере нужно вернуть значение из обработчика события,
+      // или вызвать callback. Мы это покажем позже.
+    });
+
+    // Изначально UI — "Disconnected"
+    setConnectedUI(false);
+  </script>
+</body>
+</html>
