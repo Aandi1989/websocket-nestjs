@@ -100,16 +100,16 @@
         <button id="btnSendMsg" disabled>Send to room</button>
     </div>
 
-        <!-- ===== Direct Message (личные сообщения) ===== -->
+    <!-- ===== Direct Message (личные сообщения) ===== -->
     <div class="row">
-      <label for="dmTo">DM to (userId):&nbsp;</label>
-      <input id="dmTo" type="text" placeholder="например: bob" />
+        <label for="dmTo">DM to (userId):&nbsp;</label>
+        <input id="dmTo" type="text" placeholder="например: bob" />
     </div>
 
     <div class="row">
-      <label for="dmText">DM text:&nbsp;</label>
-      <input id="dmText" type="text" placeholder="сообщение для пользователя" />
-      <button id="btnSendDM" disabled>Send DM</button>
+        <label for="dmText">DM text:&nbsp;</label>
+        <input id="dmText" type="text" placeholder="сообщение для пользователя" />
+        <button id="btnSendDM" disabled>Send DM</button>
     </div>
 
 
@@ -268,15 +268,42 @@
 
         // Личные сообщения, пришедшие ТЕБЕ (сервер доставил в твою личную комнату)
         socket.on('server:dm', (data) => {
-          // data = { from, text, ts }
-          log(`<= [server:dm] from=${data.from} text="${data.text}"`);
+            // data = { from, text, ts }
+            log(`<= [server:dm] from=${data.from} text="${data.text}"`);
         });
 
         // Echo после отправки (чтобы отрисовать своё сообщение сразу)
         socket.on('server:dm:sent', (data) => {
-          // data = { to, text, ts }
-          log(`<= [server:dm:sent] to=${data.to} text="${data.text}"`);
-        }); 
+            // data = { to, text, ts }
+            log(`<= [server:dm:sent] to=${data.to} text="${data.text}"`);
+        });
+
+         /* СЮДА: после Connect — запросить историю комнаты/DM 
+            Эти два emit мы вызываем сразу после успешного Connect, когда хотим увидеть историю.
+            Первая строка просит у сервера последние 50 сообщений комнаты room1.
+            Вторая — последние 50 личных сообщений с пользователем bob.
+            На сервере эти запросы ловятся обработчиками:
+                @SubscribeMessage('client:history:room')
+                @SubscribeMessage('client:history:dm')
+                Сервер делает SELECT в БД и шлёт ответ событиями server:history:room / server:history:dm.
+         */
+        socket.emit('client:history:room', { room: 'room1', limit: 50 });
+        socket.emit('client:history:dm',   { withUserId: 'bob', limit: 50 });
+
+        socket.on('server:history:room', (data) => {
+             /* СЮДА: отрисовать список сообщений комнаты из data.items (отсортировать по createdAt) */
+        });
+
+        socket.on('server:history:dm', (data) => {
+             /* СЮДА: отрисовать список личных сообщений из data.items */
+        });
+
+        socket.on('server:history:undelivered', (data) => {
+             /* СЮДА: отрисовать оффлайн-сообщения и при необходимости отправить ACK:
+                data.items.forEach(m => socket.emit('client:dm:delivered', { messageId: m.id }));
+             */
+        });
+
 
         // Индикатор набора
         socket.on('server:typing', (data) => {
@@ -369,30 +396,30 @@
 
         // Отправка личного сообщения (DM)
         btnSendDM.addEventListener('click', () => {
-          const toUserId = (inputDmTo.value || '').trim();
-          const text = (inputDmText.value || '').toString();
+            const toUserId = (inputDmTo.value || '').trim();
+            const text = (inputDmText.value || '').toString();
 
-          if (!toUserId || !text) {
-            log('Укажите "DM to" и "DM text"');
-            return;
-          }
+            if (!toUserId || !text) {
+                log('Укажите "DM to" и "DM text"');
+                return;
+            }
 
-          // ВАЖНО:
-          // - это "клиент → сервер", событие "client:dm"
-          // - сервер сам возьмёт "from" из токена/контекста (client.data.userId),
-          //   т.е. from от клиента НЕ доверяем и не отправляем
-          log(`=> [client:dm] to=${toUserId} text="${text}"`);
-          socket.emit('client:dm', { toUserId, text });
+            // ВАЖНО:
+            // - это "клиент → сервер", событие "client:dm"
+            // - сервер сам возьмёт "from" из токена/контекста (client.data.userId),
+            //   т.е. from от клиента НЕ доверяем и не отправляем
+            log(`=> [client:dm] to=${toUserId} text="${text}"`);
+            socket.emit('client:dm', { toUserId, text });
 
-          // Очистим поле текста, чтобы быстрее писать следующее сообщение
-          inputDmText.value = '';
+            // Очистим поле текста, чтобы быстрее писать следующее сообщение
+            inputDmText.value = '';
         });
 
         // Удобство: отправка по Enter в поле DM text
         inputDmText.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' && !btnSendDM.disabled) {
-            btnSendDM.click();
-          }
+            if (e.key === 'Enter' && !btnSendDM.disabled) {
+                btnSendDM.click();
+            }
         });
 
         // Индикатор набора: как только печатаем — сообщим остальным.

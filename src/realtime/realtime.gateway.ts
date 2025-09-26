@@ -10,6 +10,13 @@ import {
 import { Server, Socket } from 'socket.io';
 
 
+/* Пример если бы мы работали с БД.
+   В БД нужны примерно такие поля:
+   messages: { id, fromUserId, toUserId (nullable для DM), room (nullable для комнат),
+                text, createdAt, deliveredAt (nullable), readAt (nullable) }
+   Индексы: (toUserId, createdAt), (room, createdAt)
+*/
+
 
 @WebSocketGateway({
     cors: { origin: '*' },            // на dev разрешаем всё, позже изменим
@@ -175,12 +182,20 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
             return;
         }
 
+        /* СЮДА: сохранить комнатное сообщение в БД
+           INSERT INTO messages(fromUserId, room, text, createdAt)
+           VALUES (from, room, text, now())
+           вернуть id/createdAt
+        */
+
+
         // Отправим ВСЕМ в комнате (включая отправителя)
         this.io.to(room).emit('server:message', {
             room,
             from: client.data.username || client.id,
             text,
-            ts: Date.now(),
+            /* СЮДА: id/createdAt из БД */
+            ts: Date.now(), /* dbMessage.createdAt */
         });
     }
 
@@ -202,16 +217,108 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
             return;
         }
 
+        /* СЮДА: сохранить личное сообщение в БД
+           INSERT INTO messages(fromUserId, toUserId, text, createdAt)
+           VALUES (from, dto.toUserId, dto.text, now())
+           Вернуть id/createdAt для последующей отправки клиентам
+        */
+
         // Отправим получателю (всем его сессиям/устройствам)
         this.io.to(`user:${dto.toUserId}`).emit('server:dm', {
             from,
             text: dto.text,
-            ts: Date.now(),
+            /* СЮДА: подставить реальные id и createdAt из БД */
+            ts: Date.now(), /* dbMessage.createdAt */
         });
 
         // (Опционально) echo отправителю — чтобы отрисовать у него сразу
-        client.emit('server:dm:sent', { to: dto.toUserId, text: dto.text, ts: Date.now() });
+        client.emit('server:dm:sent',
+            {
+                to: dto.toUserId,
+                text: dto.text,
+                /* СЮДА: тот же id/createdAt из БД */
+                ts: Date.now()  /* dbMessage.createdAt */
+            });
     }
+
+    // Клиент просит историю личных сообщений с конкретным пользователем
+    @SubscribeMessage('client:history:dm')
+    async onDmHistory(
+        @ConnectedSocket() client: Socket,
+        @MessageBody() dto: { withUserId: string; limit?: number; beforeId?: string },
+    ) {
+        const me = client.data?.userId;
+
+        /* СЮДА: выбрать из БД переписку между me и dto.withUserId
+           SELECT * FROM messages
+           WHERE (fromUserId = me AND toUserId = dto.withUserId)
+              OR (fromUserId = dto.withUserId AND toUserId = me)
+           [AND id < beforeId] -- если нужна пагинация "в прошлое"
+           ORDER BY createdAt DESC
+           LIMIT dto.limit || 50
+        */
+
+        client.emit('server:history:dm', {
+            withUserId: dto.withUserId,
+            // /* СЮДА: массив сообщений из БД, отсортированный по createdAt возрастающе/убывающе */
+            items: /* dbMessages */[],
+        });
+    }
+
+    // Клиент просит историю сообщений комнаты
+    @SubscribeMessage('client:history:room')
+    async onRoomHistory(
+        @ConnectedSocket() client: Socket,
+        @MessageBody() dto: { room: string; limit?: number; beforeId?: string },
+    ) {
+        const room = (dto?.room || '').trim();
+
+        /* СЮДА: выбрать из БД сообщения по комнате
+           SELECT * FROM messages
+           WHERE room = room
+           [AND id < beforeId]
+           ORDER BY createdAt DESC
+           LIMIT dto.limit || 50
+        */
+
+        client.emit('server:history:room', {
+            room,
+            items: /* dbMessages */[],
+        });
+    }
+
+
+    // Клиент-получатель сообщает, что сообщение доставлено на устройство
+    @SubscribeMessage('client:dm:delivered')
+    async onDmDelivered(
+        @ConnectedSocket() client: Socket,
+        @MessageBody() dto: { messageId: string },
+    ) {
+        const me = client.data?.userId;
+
+        /* СЮДА: UPDATE messages SET deliveredAt = now()
+           WHERE id = dto.messageId AND toUserId = me
+        */
+
+        /* СЮДА: опционально — уведомить отправителя, что deliveredAt обновлён */
+    }
+
+    // Клиент-получатель сообщает, что сообщение прочитано
+    @SubscribeMessage('client:dm:read')
+    async onDmRead(
+        @ConnectedSocket() client: Socket,
+        @MessageBody() dto: { messageId: string },
+    ) {
+        const me = client.data?.userId;
+
+         /* СЮДА: UPDATE messages SET readAt = now()
+            WHERE id = dto.messageId AND toUserId = me
+         */
+
+         /* СЮДА: опционально — уведомить отправителя, что readAt обновлён */
+    }
+
+
 
     // === Индикатор набора текста ===
     @SubscribeMessage('client:typing')
