@@ -2,171 +2,341 @@
 
 <!DOCTYPE html>
 <html lang="ru">
-<head>
-  <meta charset="UTF-8" />
-  <title>Socket.IO Demo — websocket-nestjs</title>
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <style>
-    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 24px auto; padding: 0 12px; }
-    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
-    #log { border: 1px solid #ccc; padding: 8px; min-height: 160px; white-space: pre-wrap; background: #fafafa; }
-    button { cursor: pointer; }
-    .status-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 6px; }
-    .online { background: #21ba45; }  /* зелёная точка — online */
-    .offline { background: #db2828; } /* красная точка — offline */
-    code { background: #f2f2f2; padding: 0 4px; border-radius: 4px; }
-  </style>
-</head>
-<body>
-  <h1>Socket.IO клиент → NestJS</h1>
 
-  <!--
+<head>
+    <meta charset="UTF-8" />
+    <title>Socket.IO Demo — websocket-nestjs</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+        body {
+            font-family: system-ui, sans-serif;
+            max-width: 720px;
+            margin: 24px auto;
+            padding: 0 12px;
+        }
+
+        .row {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            flex-wrap: wrap;
+            margin-bottom: 12px;
+        }
+
+        #log {
+            border: 1px solid #ccc;
+            padding: 8px;
+            min-height: 160px;
+            white-space: pre-wrap;
+            background: #fafafa;
+        }
+
+        button {
+            cursor: pointer;
+        }
+
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            display: inline-block;
+            margin-right: 6px;
+        }
+
+        .online {
+            background: #21ba45;
+        }
+
+        /* зелёная точка — online */
+        .offline {
+            background: #db2828;
+        }
+
+        /* красная точка — offline */
+        code {
+            background: #f2f2f2;
+            padding: 0 4px;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>Socket.IO клиент → NestJS</h1>
+
+    <!--
     Статус подключения.
     Мы будем переключать CSS-класс .online/.offline и текст в <span id="statusText">.
   -->
-  <div class="row">
-    <span id="statusDot" class="status-dot offline"></span>
-    <strong id="statusText">Disconnected</strong>
-  </div>
+    <div class="row">
+        <span id="statusDot" class="status-dot offline"></span>
+        <strong id="statusText">Disconnected</strong>
+    </div>
 
-  <!-- Кнопки управления -->
-  <div class="row">
-    <button id="btnConnect">Connect</button>
-    <button id="btnDisconnect" disabled>Disconnect</button>
-    <button id="btnPing" disabled>Send "client:ping"</button>
-  </div>
+    <!-- Кнопки управления -->
+    <div class="row">
+        <button id="btnConnect">Connect</button>
+        <button id="btnDisconnect" disabled>Disconnect</button>
+        <button id="btnPing" disabled>Send "client:ping"</button>
+    </div>
 
-  <!-- Поле для payload (чтобы увидеть, что сервер его получает) -->
-  <div class="row">
-    <label for="payload">Payload:&nbsp;</label>
-    <input id="payload" type="text" placeholder='любой текст, например: "test"' />
-  </div>
+    <!-- Новые поля: имя и комната -->
+    <div class="row">
+        <label for="username">Username:&nbsp;</label>
+        <input id="username" type="text" placeholder="например: Alice" />
+    </div>
 
-  <!-- Лог событий -->
-  <h3>Лог:</h3>
-  <div id="log"></div>
+    <div class="row">
+        <label for="room">Room:&nbsp;</label>
+        <input id="room" type="text" placeholder="например: room1" />
+        <button id="btnJoin" disabled>Join room</button>
+        <button id="btnLeave" disabled>Leave room</button>
+    </div>
 
-  <!--
+    <!-- Отправка сообщений в комнату -->
+    <div class="row">
+        <label for="message">Message:&nbsp;</label>
+        <input id="message" type="text" placeholder="текст сообщения" />
+        <button id="btnSendMsg" disabled>Send to room</button>
+    </div>
+
+    <!-- Индикатор набора текста -->
+    <div class="row">
+        <em id="typingInfo" style="opacity:.8;"></em>
+    </div>
+
+
+    <!-- Поле для payload (чтобы увидеть, что сервер его получает) -->
+    <div class="row">
+        <label for="payload">Payload:&nbsp;</label>
+        <input id="payload" type="text" placeholder='любой текст, например: "test"' />
+    </div>
+
+    <!-- Лог событий -->
+    <h3>Лог:</h3>
+    <div id="log"></div>
+
+    <!--
     ВАЖНО: подключаем клиент Socket.IO прямо с нашего сервера Nest:
     http://localhost:3000/socket.io/socket.io.js
     Это гарантирует совместимость версий (сервер и клиент отдают один и тот же билд).
     Если порт у сервера другой — заменить 3000 на свой.
   -->
-  <script src="http://localhost:3000/socket.io/socket.io.js"></script>
 
-  <script>
-    // ====== Настройки ======
-    // URL нашего NestJS-сервера. Если он на другом порту/хосте — поправить здесь.
-    const SERVER_URL = 'http://localhost:3000';
+    <script src="http://localhost:3000/socket.io/socket.io.js"></script>
 
-    // ====== DOM-элементы ======
-    const statusDot = document.getElementById('statusDot');
-    const statusText = document.getElementById('statusText');
-    const btnConnect = document.getElementById('btnConnect');
-    const btnDisconnect = document.getElementById('btnDisconnect');
-    const btnPing = document.getElementById('btnPing');
-    const inputPayload = document.getElementById('payload');
-    const logBox = document.getElementById('log');
+    <script>
+        // ====== Настройки ======
+        // URL нашего NestJS-сервера. Если он на другом порту/хосте — поправить здесь.
+        const SERVER_URL = 'http://localhost:3000';
 
-    // Удобный helper: писать строку в лог и скроллить вниз
-    function log(line) {
-      const ts = new Date().toISOString();
-      logBox.textContent += `[${ts}] ${line}\n`;
-      logBox.scrollTop = logBox.scrollHeight;
-      console.log(line);
-    }
+        // ====== DOM-элементы ======
+        const statusDot = document.getElementById('statusDot');
+        const statusText = document.getElementById('statusText');
+        const btnConnect = document.getElementById('btnConnect');
+        const btnDisconnect = document.getElementById('btnDisconnect');
+        const btnPing = document.getElementById('btnPing');
 
-    // Обновление визуального статуса
-    function setConnectedUI(isConnected) {
-      statusDot.className = 'status-dot ' + (isConnected ? 'online' : 'offline');
-      statusText.textContent = isConnected ? 'Connected' : 'Disconnected';
-      btnConnect.disabled = isConnected;       // когда подключены — кнопку Connect блокируем
-      btnDisconnect.disabled = !isConnected;   // когда отключены — кнопку Disconnect блокируем
-      btnPing.disabled = !isConnected;         // нельзя пинговать, если нет соединения
-    }
+        const inputUsername = document.getElementById('username');
+        const inputRoom = document.getElementById('room');
+        const btnJoin = document.getElementById('btnJoin');
+        const btnLeave = document.getElementById('btnLeave');
 
-    // ====== Создаём socket-клиент ======
-    // ВАЖНО: мы НЕ подключаемся сразу (autoConnect: false),
-    // чтобы показать ручное подключение по кнопке.
-    let socket = io(SERVER_URL, {
-      autoConnect: false,  // старт без подключения; подключим вручную через socket.connect()
-      // с кредами/токенами можно передавать auth: { token: '...' }
-      // transports: ['websocket'] // можно форсировать ws; по умолчанию Socket.IO сам подберёт
-    });
+        const inputMessage = document.getElementById('message');
+        const btnSendMsg = document.getElementById('btnSendMsg');
+        const typingInfo = document.getElementById('typingInfo');
 
-    // ====== Обработчики событий Socket.IO клиента ======
+        const inputPayload = document.getElementById('payload'); // поле для payload пинга
+        const logBox = document.getElementById('log');
 
-    // 1) Успешное подключение
-    socket.on('connect', () => {
-      setConnectedUI(true);
-      log(`Socket connected. id=${socket.id}`);
-    });
+        // Удобный helper: писать строку в лог и скроллить вниз
+        function log(line) {
+            const ts = new Date().toISOString();
+            logBox.textContent += `[${ts}] ${line}\n`;
+            logBox.scrollTop = logBox.scrollHeight;
+            console.log(line);
+        }
 
-    // 2) Отключение (по нашей инициативе или из-за сети/сервера)
-    socket.on('disconnect', (reason) => {
-      setConnectedUI(false);
-      log(`Socket disconnected. reason="${reason}"`);
-      // Возможные reason: "io client disconnect" (мы сами), "transport close", "ping timeout", и т.д.
-    });
+        // Обновление визуального статуса
+        function setConnectedUI(isConnected) {
+            statusDot.className = 'status-dot ' + (isConnected ? 'online' : 'offline');
+            statusText.textContent = isConnected ? 'Connected' : 'Disconnected';
+            btnConnect.disabled = isConnected;       // когда подключены — кнопку Connect блокируем
+            btnDisconnect.disabled = !isConnected;   // когда отключены — кнопку Disconnect блокируем
+            btnPing.disabled = !isConnected;         // нельзя пинговать, если нет соединения
 
-    // 3) Ошибка подключения (например, сервер недоступен)
-    socket.on('connect_error', (err) => {
-      log(`connect_error: ${err?.message || err}`);
-    });
+            // Кнопки для комнат активны только при подключении
+            btnJoin.disabled = !isConnected;
+            btnLeave.disabled = !isConnected;
+            btnSendMsg.disabled = !isConnected;
+        }
 
-    // 4) Пользовательское событие от сервера: "server:hello"
-    //    Это мы отправляем из Nest в handleConnection(client)
-    socket.on('server:hello', (data) => {
-      log(`<= [server:hello] ${JSON.stringify(data)}`);
-    });
+        // ====== Создаём socket-клиент ======
+        // ВАЖНО: мы НЕ подключаемся сразу (autoConnect: false),
+        // чтобы показать ручное подключение по кнопке.
+        let socket = io(SERVER_URL, {
+            autoConnect: false,  // старт без подключения; подключим вручную через socket.connect()
+            // с кредами/токенами можно передавать auth: { token: '...' }
+            // transports: ['websocket'] // можно форсировать ws; по умолчанию Socket.IO сам подберёт
+        });
 
-    // 5) Ответ сервера на наш пинг: "server:pong"
-    socket.on('server:pong', (data) => {
-      log(`<= [server:pong] ${JSON.stringify(data)}`);
-    });
+        // ====== Обработчики событий Socket.IO клиента ======
 
-    // ====== Кнопки ======
+        // 1) Успешное подключение
+        socket.on('connect', () => {
+            setConnectedUI(true);
+            log(`Socket connected. id=${socket.id}`);
+        });
 
-    // Ручное подключение
-    btnConnect.addEventListener('click', () => {
-      // Если нужно прокинуть авторизацию, можно задать:
-      // socket.auth = { token: 'JWT_ИЛИ_ДРУГОЙ_ТОКЕН' };
-      log('Connecting...');
-      socket.connect(); // инициируем WebSocket/долгий опрос — Socket.IO сам выберет транспорт
-    });
+        // 2) Отключение (по нашей инициативе или из-за сети/сервера)
+        socket.on('disconnect', (reason) => {
+            setConnectedUI(false);
+            log(`Socket disconnected. reason="${reason}"`);
+            // Возможные reason: "io client disconnect" (мы сами), "transport close", "ping timeout", и т.д.
+        });
 
-    // Ручное отключение
-    btnDisconnect.addEventListener('click', () => {
-      log('Disconnecting...');
-      socket.disconnect(); // аккуратно закроет соединение
-    });
+        // 3) Ошибка подключения (например, сервер недоступен)
+        socket.on('connect_error', (err) => {
+            log(`connect_error: ${err?.message || err}`);
+        });
 
-    // Отправка "client:ping" на сервер
-    btnPing.addEventListener('click', () => {
-      const payload = {
-        // то, что введёт пользователь
-        text: inputPayload.value || null,
-        // добавим штамп времени клиентской отправки
-        clientTs: Date.now(),
-      };
+        // 4) Пользовательское событие от сервера: "server:hello"
+        //    Это мы отправляем из Nest в handleConnection(client)
+        socket.on('server:hello', (data) => {
+            log(`<= [server:hello] ${JSON.stringify(data)}`);
+        });
 
-      // ВАЖНО: socket.emit(eventName, payload)
-      // — это "клиент → сервер".
-      // На сервере это поймает @SubscribeMessage('client:ping') in RealtimeGateway.
-      log(`=> [client:ping] ${JSON.stringify(payload)}`);
-      socket.emit('client:ping', payload);
+        // 5) Ответ сервера на наш пинг: "server:pong"
+        socket.on('server:pong', (data) => {
+            log(`<= [server:pong] ${JSON.stringify(data)}`);
+        });
 
-      // (необязательно) можно также использовать ACK (подтверждение) от сервера:
-      // socket.emit('client:ping', payload, (ackData) => {
-      //   log(`<= [ack for client:ping] ${JSON.stringify(ackData)}`);
-      // });
-      //
-      // Для этого на сервере нужно вернуть значение из обработчика события,
-      // или вызвать callback. Мы это покажем позже.
-    });
+        // Подтверждение входа в комнату
+        socket.on('server:joined', (data) => {
+            log(`<= [server:joined] ${JSON.stringify(data)}`);
+        });
 
-    // Изначально UI — "Disconnected"
-    setConnectedUI(false);
-  </script>
+        // Уведомления другим участникам
+        socket.on('server:userJoined', (data) => {
+            log(`<= [server:userJoined] ${JSON.stringify(data)}`);
+        });
+
+        socket.on('server:userLeft', (data) => {
+            log(`<= [server:userLeft] ${JSON.stringify(data)}`);
+        });
+
+        // Текущий размер комнаты (для наглядности)
+        socket.on('server:roomUsers', (data) => {
+            log(`<= [server:roomUsers] room=${data.room} count=${data.count}`);
+        });
+
+        // Сообщения комнаты
+        socket.on('server:message', (data) => {
+            log(`<= [server:message] ${data.from}: ${data.text}`);
+        });
+
+        // Индикатор набора
+        socket.on('server:typing', (data) => {
+            // Показываем, кто печатает. Скрываем, когда isTyping=false
+            typingInfo.textContent = data.isTyping ? `${data.from} печатает...` : '';
+        });
+
+        // Ошибки сервера (читабельные)
+        socket.on('server:error', (data) => {
+            log(`<= [server:error] ${data.message}`);
+        });
+
+        // ====== Кнопки ======
+
+        // Ручное подключение
+        btnConnect.addEventListener('click', () => {
+            // Если нужно прокинуть авторизацию, можно задать:
+            // socket.auth = { token: 'JWT_ИЛИ_ДРУГОЙ_ТОКЕН' };
+            log('Connecting...');
+            socket.connect(); // инициируем WebSocket/долгий опрос — Socket.IO сам выберет транспорт
+        });
+
+        // Ручное отключение
+        btnDisconnect.addEventListener('click', () => {
+            log('Disconnecting...');
+            socket.disconnect(); // аккуратно закроет соединение
+        });
+
+        // Отправка "client:ping" на сервер
+        btnPing.addEventListener('click', () => {
+            const payload = {
+                // то, что введёт пользователь
+                text: inputPayload.value || null,
+                // добавим штамп времени клиентской отправки
+                clientTs: Date.now(),
+            };
+
+            /*
+              Напоминалка:
+              - socket.emit(eventName, payload) — это "клиент → сервер".
+              - На сервере событие поймает @SubscribeMessage('client:ping') в RealtimeGateway.
+            */
+            log(`=> [client:ping] ${JSON.stringify(payload)}`);
+            socket.emit('client:ping', payload);
+
+            // (необязательно) можно также использовать ACK (подтверждение) от сервера:
+            // socket.emit('client:ping', payload, (ackData) => {
+            //   log(`<= [ack for client:ping] ${JSON.stringify(ackData)}`);
+            // });
+            // Для этого на сервере нужно вернуть значение из обработчика события,
+            // или вызвать callback. Мы это покажем позже.
+        });
+
+        // Вход в комнату (ВАЖНО: этот обработчик должен быть ВНЕ ping!)
+        btnJoin.addEventListener('click', () => {
+            const room = (inputRoom.value || '').trim();
+            const username = (inputUsername.value || '').trim();
+
+            log(`=> [client:join] room="${room}" username="${username}"`);
+            socket.emit('client:join', { room, username });
+        });
+
+        // Выход из комнаты
+        btnLeave.addEventListener('click', () => {
+            const room = (inputRoom.value || '').trim();
+            log(`=> [client:leave] room="${room}"`);
+            socket.emit('client:leave', { room });
+        });
+
+        // Отправка сообщения в комнату
+        btnSendMsg.addEventListener('click', () => {
+            const room = (inputRoom.value || '').trim();
+            const text = (inputMessage.value || '').toString();
+            if (!room || !text) {
+                log('Введите room и message');
+                return;
+            }
+            log(`=> [client:message] room="${room}" text="${text}"`);
+            socket.emit('client:message', { room, text });
+            inputMessage.value = '';
+            // Сразу уберём «печатает...», если было
+            socket.emit('client:typing', { room, isTyping: false });
+        });
+
+        // Индикатор набора: как только печатаем — сообщим остальным.
+        let typingTimer;
+        inputMessage.addEventListener('input', () => {
+            const room = (inputRoom.value || '').trim();
+            if (!room) return;
+
+            // Сообщаем «печатаю»
+            socket.emit('client:typing', { room, isTyping: true });
+
+            // Через 5с без ввода — сообщим «не печатаю»
+            clearTimeout(typingTimer);
+            typingTimer = setTimeout(() => {
+                socket.emit('client:typing', { room, isTyping: false });
+            }, 5000);
+        });
+
+        // Изначально UI — "Disconnected"
+        setConnectedUI(false);
+    </script>
 </body>
+
 </html>
